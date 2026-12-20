@@ -1,4 +1,4 @@
-"""Neovrix Quant. Local baseline for Numerai Classic v6.0. No external writes."""
+"""Numerai Classic v6.0 本地基线。"""
 from pathlib import Path
 import numpy as np,pandas as pd,pyarrow.parquet as pq,torch,json,sys,hashlib
 from torch import nn
@@ -8,7 +8,7 @@ from threadpoolctl import threadpool_limits
 import os
 ROOT=Path(os.environ.get('NEOVRIX_HOME',Path(__file__).resolve().parents[1]/'private')).resolve()
 SNAPSHOT=int(os.environ.get('NEOVRIX_SNAPSHOT','1420'))
-if not __debug__:raise RuntimeError('Run without -O to preserve training checks')
+if not __debug__:raise RuntimeError('请关闭 -O 优化选项以保留训练检查。')
 TARGET='target_jupiter_60'
 MODELS=['线性','神经网络','等权混合']
 def sha(p):
@@ -16,11 +16,11 @@ def sha(p):
 def pct(x):
     return rankdata(x,method='average')/len(x)
 def signal(a,b):
-    # Average Gaussian ranks, with interior quantiles to avoid infinite tails.
+    # 使用内部百分位避免无穷值，再平均正态分位数。
     def gaussian(x):return ndtri((rankdata(x,method='average')-.5)/len(x))
     return (gaussian(a)+gaussian(b))*.5
 def corr(pred,y):
-    # Numerai CORR, average rank, Gaussian percentiles and signed powers.
+    # 按平均秩、正态分位数和带符号幂计算 Numerai CORR。
     assert len(pred)==len(y) and len(pred)>1
     x=ndtri((rankdata(pred,method='average')-.5)/len(y))
     z=np.asarray(y,dtype=np.float64)
@@ -50,7 +50,7 @@ def metrics(t):
     x=t.to_numpy()
     m=x.mean()
     rng=np.random.default_rng(81420)
-    # Circular blocks of 16 weekly dates, to allow for overlapping 60-day labels.
+    # 按 16 周循环分块，考虑 60 日标签重叠。
     means=[]
     for _ in range(3000):
         pos=(rng.integers(len(x),size=(len(x)+15)//16)[:,None]+np.arange(16))%len(x)
@@ -75,7 +75,7 @@ def run(rnd):
     tr=p/'train.parquet';va=p/'validation.parquet'
     tr_dates=calendar(tr,'train')
     va_dates=calendar(va,'validation')
-    # Predefined sampling, no tuning on validation. 100 calendar days between observations.
+    # 固定采样方式，训练与验证间隔超过 100 个自然日。
     dates=tr_dates[pd.to_datetime(tr_dates.index)+pd.Timedelta(days=100)<pd.Timestamp(va_dates.index[0])].iloc[::4]
     assert pd.Timestamp(dates.index[-1])+pd.Timedelta(days=100)<pd.Timestamp(va_dates.index[0])
     x=np.empty((int(dates.sum()),len(cols)),np.float32)
@@ -87,7 +87,7 @@ def run(rnd):
         y[cursor:end]=t[TARGET].to_numpy()-.5
         cursor=end
     assert cursor==len(x) and np.isfinite(y).all()
-    print('training',len(x),len(dates),dates.index[0],dates.index[-1],flush=True)
+    print('训练',len(x),len(dates),dates.index[0],dates.index[-1],flush=True)
     beta=np.linalg.solve((x.T@x).astype(float)+len(x)*.04*np.eye(x.shape[1]),x.T@y)
     net=network(len(cols))
     opt=torch.optim.AdamW(net.parameters(),lr=.002,weight_decay=.03)
@@ -138,7 +138,7 @@ def run(rnd):
     assert pd.Timestamp(va_dates.index[-1])<pd.Timestamp(live.date.iloc[0])
     a,b=infer(live)
     values=pct(signal(a,b))
-    # Keep a sample-header copy separate from the documented API CSV.
+    # 按示例表头另存一份，与接口规定的 CSV 分开。
     for header,path in [('prediction',f'prediction_{rnd}.csv'),('signal',f'example_format_{rnd}.csv')]:
         t=ref.copy()
         t[header]=values
@@ -150,5 +150,5 @@ def run(rnd):
         source_hashes={f.name:sha(f) for f in p.iterdir() if f.is_file() and f.suffix in ('.csv','.parquet','.json')},
         submitted=False,model='average Gaussian ranks of ridge and MLP, re-ranked')
     (out/'run.json').write_text(json.dumps(cfg,ensure_ascii=False,indent=2),'utf8')
-    print('verified',rnd,len(live),flush=True)
+    print('校验通过',rnd,len(live),flush=True)
 if __name__=='__main__':run(int(sys.argv[1]))

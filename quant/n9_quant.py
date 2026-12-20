@@ -1,4 +1,4 @@
-"""Second-generation weekly models. Archived Numerai v6 only, offline comparison and replay."""
+"""第二代周度模型，仅使用存档数据进行离线比较。"""
 from .n8_quant import *
 import lightgbm as lgb
 import gc
@@ -22,7 +22,7 @@ def normal(a):
     return ndtri((rankdata(a,method='average')-.5)/len(a))
 def combine(x,m):
     r=np.column_stack([normal(v) for v in m.T])
-    # Weights and degree of neutralization fixed before scoring.
+    # 评分前固定权重与中性化程度。
     mix=r@np.array([.3,.25,.25,.10,.10])
     xx=x.astype(np.float64)
     xx-=xx.mean(axis=0)
@@ -46,7 +46,7 @@ def fit(cols,dates):
         Y[pos:end]=b[[TARGET,T20]].to_numpy(np.float32)-.5
         pos=end
     assert pos==len(X) and X.min()>=0 and X.max()<=4
-    print('rows',pos,flush=True)
+    print('行数',pos,flush=True)
     tx=torch.from_numpy(X)
     ty=torch.from_numpy(Y)
     net=Dual()
@@ -63,10 +63,10 @@ def fit(cols,dates):
             opt.step()
             sq+=loss.item()*len(ix)
         hist.append(sq/len(X))
-        print('network',epoch,hist[-1],flush=True)
+        print('网络',epoch,hist[-1],flush=True)
     torch.save(net.state_dict(),OUT/'dual.pt')
     del tx,ty,net,opt
-    # Regular subsample fixed by seed before validation; cap temporary memory for histogram construction.
+    # 验证前固定随机种子和样本量，限制直方图的内存开销。
     sel=rng.permutation(len(X))[:480000]
     subset=X[sel].astype(np.float32)
     del X
@@ -128,7 +128,7 @@ def run9():
     fit(cols,dates)
     assert json.loads((OUT/'fit.json').read_text('utf8'))['cols']==cols
     infer=evaluator(cols)
-    # Only retain a single validation batch and the last incomplete weekly cross-section.
+    # 仅保留一个验证批次与尚未完整读入的周截面。
     tail=None
     records=[]
     risks=[]
@@ -154,13 +154,13 @@ def run9():
         end=b.date.max()
         tail=b.loc[b.date==end].copy()
         score(b.loc[b.date!=end])
-        if len(records)%50<10:print('validation',len(records),flush=True)
+        if len(records)%50<10:print('验证',len(records),flush=True)
     score(tail)
     table=pd.DataFrame(records,columns=['日期','股票数',*[f'{h}日_{k}' for h in (60,20) for k in NAMES]]).set_index('日期')
     assert len(table)==len(va) and table['股票数'].sum()==va.sum()
     old=pd.read_csv(BASE/'逐期验证.csv',index_col=0)
     assert old.index.equals(table.index)
-    print('baseline error',abs(table.iloc[:,1]-old['等权混合']).max(),flush=True)
+    print('基线误差',abs(table.iloc[:,1]-old['等权混合']).max(),flush=True)
     assert abs(table.iloc[:,1]-old['等权混合']).max()<5.e-5
     table.to_csv(OUT/'逐期验证.csv',encoding='utf-8-sig')
     risk=pd.DataFrame(risks,columns=['日期','模型','最高绝对暴露','均方根暴露','最大暴露特征'])
@@ -179,5 +179,5 @@ def run9():
     dt,size=live(P,OUT,cols)
     (OUT/'run.json').write_text(json.dumps(dict(snapshot=SNAPSHOT,date=dt,rows=size,validation_rows=int(va.sum()),periods=len(table),
         targets=[TARGET,T20],submitted=False,weights=[.3,.25,.25,.1,.1],files={f.name:sha(f) for f in OUT.iterdir() if f.suffix in ('.pt','.txt','.csv')}),indent=1),'utf8')
-    print('verified',dt,size)
+    print('校验通过',dt,size)
 if __name__=='__main__':run9()

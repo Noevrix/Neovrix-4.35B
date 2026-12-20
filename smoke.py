@@ -1,4 +1,4 @@
-"""Exercise training and replay with generated numbers, no network and no credentials."""
+"""使用合成数据训练并回放，无需网络或账号。"""
 import os
 import subprocess
 import sys
@@ -34,4 +34,4 @@ def run(root):
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as temp:run(Path(temp))
-    print('Synthetic training and inference passed.')
+    print('模拟训练和预测通过。')

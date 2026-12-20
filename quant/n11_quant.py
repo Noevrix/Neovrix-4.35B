@@ -1,4 +1,4 @@
-"""Third-generation time-balanced correlation training and local Numerai replay."""
+"""第三代模型，按周平衡样本并优化相关性。"""
 from .n9_quant import *
 from .n9_quant import OUT as TWO,evaluator as previous,bydate as second
 OUT=TWO.parent.parent/'第三代'/str(SNAPSHOT)
@@ -20,7 +20,7 @@ def fit(cols,dates):
         x,y=map(np.vstack,zip(*byweek.pop(day)))
         assert len(y)==dates[day] and x.min()>=0 and x.max()<=4
         bank.append((torch.from_numpy(x),torch.from_numpy(y)))
-    print('training',len(bank),int(dates.sum()),flush=True)
+    print('训练',len(bank),int(dates.sum()),flush=True)
     net=neural()
     opt=torch.optim.AdamW(net.parameters(),lr=.00125,weight_decay=.08)
     hist=[]
@@ -87,7 +87,7 @@ def run11():
     fit(cols,dates)
     assert json.loads((OUT/'fit.json').read_text('utf8'))['cols']==cols
     infer=evaluator(cols)
-    # Only retain a single validation batch and the last incomplete weekly cross-section.
+    # 仅保留一个验证批次与尚未完整读入的周截面。
     tail=None
     records=[]
     risks=[]
@@ -113,13 +113,13 @@ def run11():
         end=b.date.max()
         tail=b.loc[b.date==end].copy()
         score(b.loc[b.date!=end])
-        if len(records)%50<10:print('validation',len(records),flush=True)
+        if len(records)%50<10:print('验证',len(records),flush=True)
     score(tail)
     table=pd.DataFrame(records,columns=['日期','股票数',*[f'{h}日_{k}' for h in (60,20) for k in NAMES]]).set_index('日期')
     assert len(table)==len(va) and table['股票数'].sum()==va.sum()
     old=pd.read_csv(TWO/'逐期验证.csv',index_col=0)
     assert old.index.equals(table.index) and np.allclose(old["60日_二代半中性"],table["60日_二代半中性"],atol=5.e-5)
-    print('baseline error',abs(table.iloc[:,1]-old['60日_二代混合']).max(),flush=True)
+    print('基线误差',abs(table.iloc[:,1]-old['60日_二代混合']).max(),flush=True)
     assert abs(table.iloc[:,1]-old['60日_二代混合']).max()<5.e-5
     table.to_csv(OUT/'逐期验证.csv',encoding='utf-8-sig')
     risk=pd.DataFrame(risks,columns=['日期','模型','最高绝对暴露','均方根暴露','最大暴露特征'])
@@ -138,5 +138,5 @@ def run11():
     dt,size=live(P,OUT,cols)
     (OUT/'run.json').write_text(json.dumps(dict(snapshot=SNAPSHOT,date=dt,rows=size,validation_rows=int(va.sum()),periods=len(table),
         targets=[TARGET,T20],submitted=False,weights=[.55,.45],files={f.name:sha(f) for f in OUT.iterdir() if f.suffix in ('.pt','.txt','.csv')}),indent=1),'utf8')
-    print('verified',dt,size)
+    print('校验通过',dt,size)
 if __name__=='__main__':run11()

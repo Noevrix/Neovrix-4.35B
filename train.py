@@ -1,4 +1,4 @@
-"""Train the four Quant IV stages from one user-provided Classic v6 snapshot."""
+"""从用户提供的同一轮 Classic v6 数据训练 Quant IV 的四个阶段。"""
 from quant import n8_quant as base
 
 def main():
@@ -8,7 +8,7 @@ def main():
         if not (data/name).is_file():
             raise FileNotFoundError(data/name)
     if (base.ROOT/'交付'/'Neovrix Quant'/str(n)).exists():
-        raise FileExistsError('Refusing to overwrite an existing fit. Choose a fresh NEOVRIX_HOME.')
+        raise FileExistsError('已有训练结果，请另设 NEOVRIX_HOME 目录。')
     from quant import n9_quant,n11_quant,n12_quant
     base.run(n)
     n9_quant.run9()

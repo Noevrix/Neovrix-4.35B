@@ -1,1 +1,1 @@
-"""Neovrix Quant IV, public research implementation."""
+"""Neovrix Quant IV 研究实现。"""

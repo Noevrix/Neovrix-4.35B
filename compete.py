@@ -1,4 +1,4 @@
-"""Read-only Classic v6 runner. Never sends a prediction or uses staking methods."""
+"""读取 Classic v6 公开数据，在本机生成预测，不上传或质押。"""
 import argparse
 import datetime as dt
 import json
@@ -15,19 +15,19 @@ def check(ok,why):
         raise ValueError(why)
 
 def phase(meta,now,opened):
-    check(meta['target']==q.TARGET,'Unexpected target')
-    check(now>=meta['openTime'],'Round not yet available')
+    check(meta['target']==q.TARGET,'目标发生变化')
+    check(now>=meta['openTime'],'轮次尚未开始')
     if now>=meta['closeStakingTime']:
         return 'LATE_CHECK_WEBSITE'
-    check(opened,'No confirmed window')
+    check(opened,'未确认常规窗口')
     return 'REGULAR'
 
 def verify(table,ref):
-    check(list(table)==['numerai_ticker','prediction'],'CSV header')
+    check(list(table)==['numerai_ticker','prediction'],'表头不匹配')
     ids=table.numerai_ticker
-    check(len(ids)>0 and ids.notna().all() and ids.is_unique and ids.equals(ref.numerai_ticker),'Universe or order')
+    check(len(ids)>0 and ids.notna().all() and ids.is_unique and ids.equals(ref.numerai_ticker),'股票集合或顺序不符')
     v=table.prediction
-    check(np.isfinite(v).all() and v.between(0,1).all() and v.nunique()>len(v)*.95,'Prediction range or ties')
+    check(np.isfinite(v).all() and v.between(0,1).all() and v.nunique()>len(v)*.95,'分值越界或重复过多')
 
 @threadpool_limits.wrap(limits=2)
 def infer(p,stamp):
@@ -35,28 +35,28 @@ def infer(p,stamp):
     for folder in (q.OUT,n11_quant.OUT,n9_quant.OUT):
         for name,h in json.loads((folder/'run.json').read_text('utf8'))['files'].items():
             if name.endswith(('.pt','.txt')) or name=='逐期验证.csv':
-                check(Path(name).name==name and q.sha(folder/name)==h,'Changed artifact '+name)
+                check(Path(name).name==name and q.sha(folder/name)==h,'文件发生变化 '+name)
     cols=json.loads((q.OUT/'fit.json').read_text('utf8'))['cols']
     info=json.loads((p/'features.json').read_text('utf8'))
-    check(q.TARGET in info['targets'] and cols==[c for c in info['feature_sets']['medium'] if c!='feature_country'],'Changed schema')
+    check(q.TARGET in info['targets'] and cols==[c for c in info['feature_sets']['medium'] if c!='feature_country'],'特征定义已变动')
     ref=pd.read_csv(p/'live_example_preds.csv',usecols=['numerai_ticker'])
     t=pd.read_parquet(p/'live.parquet',columns=['numerai_ticker','date',*cols]).set_index('numerai_ticker')
-    check(t.index.is_unique and t.index.notna().all() and ref.numerai_ticker.is_unique and set(t.index)==set(ref.numerai_ticker),'Missing or duplicate ticker')
-    check(t.date.notna().all() and t.date.nunique()==1,'Mixed or missing dates')
+    check(t.index.is_unique and t.index.notna().all() and ref.numerai_ticker.is_unique and set(t.index)==set(ref.numerai_ticker),'股票代码缺失或重复')
+    check(t.date.notna().all() and t.date.nunique()==1,'数据日期混杂或缺失')
     day=str(t.date.iloc[0])
-    check(day.replace('-','')==str(stamp),'Wrong live date')
+    check(day.replace('-','')==str(stamp),'数据日期不符')
     x=q.features(t.loc[ref.numerai_ticker],cols)
     past=pd.read_csv(q.OUT/'逐期验证.csv')
-    check(past.iloc[:,0].is_monotonic_increasing and past.iloc[:,0].is_unique,'Bad history order')
+    check(past.iloc[:,0].is_monotonic_increasing and past.iloc[:,0].is_unique,'历史记录顺序错误')
     w,cut,_=q.weights(day,past.values.tolist())
     z=q.bydate(x,q.evaluator(cols)(x),w)[:,4]
-    check(np.isfinite(z).all(),'Invalid model outputs')
+    check(np.isfinite(z).all(),'预测结果无效')
     return ref.assign(prediction=q.pct(z)),ref,cut
 
 def get_round(api):
     n=api.get_current_round()
     meta=api.list_rounds(number=n)[0]
-    check(n==meta['number'],'Round changed')
+    check(n==meta['number'],'轮次已切换')
     return meta
 
 def run(replay=None,allow_late=False):
@@ -81,7 +81,7 @@ def run(replay=None,allow_late=False):
     verify(table,ref)
     if not replay:
         fresh=get_round(api)
-        check((fresh['number'],fresh['dataDatestamp'])==(n,stamp),'Round changed during inference')
+        check((fresh['number'],fresh['dataDatestamp'])==(n,stamp),'推理期间轮次已切换')
         opened=api.check_round_open()
         status=phase(fresh,dt.datetime.now(dt.timezone.utc),opened)
         if status!='REGULAR' and not allow_late:

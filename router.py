@@ -1,11 +1,11 @@
-"""Bounded answer updates with an answer-preserving early exit."""
+"""通过限制答案修正幅度，在首选答案不变时提前退出。"""
 import torch
 from torch import nn
 
 RADIUS=0.6
 
 def settled(o):
-    """For finite inputs, later logits always use the SAME anchor o."""
+    """输入有限时，每一次修正都以初始分数 o 为基准。"""
     lead=o.topk(2,dim=-1).values
     return o.isfinite().all(-1) & (lead[:,0]-lead[:,1] > 2*RADIUS+1e-5)
 
@@ -55,11 +55,11 @@ def decide(g,used):
 
 
 def route(model, o, votes, polarity, semantic, retrieval, early=True):
-    """Callbacks receive batch indices and return [m,4] or [m,4,9] evidence.
-    Only the winning index is preserved by early exit. Route traces may differ.
+    """回调接收批内索引，返回形状为 [m,4] 或 [m,4,9] 的证据。
+    提前退出只保证首选索引一致，实际路径可以不同。
     """
     if not torch.isfinite(o).all():
-        raise ValueError('Non-finite anchor')
+        raise ValueError('原始分数含非有限值')
     winner=o.argmax(1).clone()
     used=torch.zeros(len(o),2,dtype=torch.bool,device=o.device)
     active=~settled(o) if early else torch.ones_like(winner,dtype=torch.bool)
@@ -73,7 +73,7 @@ def route(model, o, votes, polarity, semantic, retrieval, early=True):
             if not len(t):continue
             used[t,k]=True
             data=callback(t)
-            if not torch.isfinite(data).all():raise ValueError('Non-finite evidence')
+            if not torch.isfinite(data).all():raise ValueError('专家证据含非有限值')
             a=inputs(o[t],votes[t],polarity[t],**{('s','x')[k]:data})
             state,z,values=model(o[t],a,h[t])
             winner[t]=z.argmax(1)
