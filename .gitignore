@@ -1,0 +1,10 @@
+*
+!/.gitignore
+!/*.py
+!/*.md
+!/requirements.txt
+!/quant/
+!/quant/*.py
+!/.github/
+!/.github/workflows/
+!/.github/workflows/check.yml
