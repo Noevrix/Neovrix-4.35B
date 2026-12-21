@@ -8,3 +8,5 @@
 !/.github/
 !/.github/workflows/
 !/.github/workflows/check.yml
+!/architecture.png
+!/architecture.svg
