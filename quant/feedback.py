@@ -1,7 +1,7 @@
-"""第四代周度网络与延迟样本外反馈融合。"""
-from .n9_quant import *
-from .n9_quant import OUT as TWO,evaluator as previous,bydate as second
-from .n11_quant import OUT as THREE, evaluator as prior,bydate as third
+"""周度网络与延迟样本外反馈融合。"""
+from .dual_target import *
+from .dual_target import OUT as TWO,evaluator as previous,bydate as second
+from .weekly import OUT as THREE, evaluator as prior,bydate as third
 OUT=TWO.parent.parent/'第四代'/str(SNAPSHOT)
 OUT.mkdir(exist_ok=True,parents=True)
 SEED=121420
@@ -89,7 +89,7 @@ def live(p,folder,cols):
         assert np.allclose(check_csv(path,ref,'prediction'),table.prediction.values,atol=1.e-11,rtol=0.)
     return str(t.date.iloc[0]),len(t)
 @threadpool_limits.wrap(limits=2)
-def run12():
+def train_feedback():
     torch.set_num_threads(3)
     torch.manual_seed(SEED)
     info=json.loads((P/'features.json').read_text('utf8'))
@@ -157,4 +157,4 @@ def run12():
     (OUT/'run.json').write_text(json.dumps(dict(snapshot=SNAPSHOT,date=dt,rows=size,validation_rows=int(va.sum()),periods=len(table),
         targets=[TARGET,T20],submitted=False,weights=[.30,.45,.25],files={f.name:sha(f) for f in OUT.iterdir() if f.suffix in ('.pt','.txt','.csv')}),indent=1),'utf8')
     print('校验通过',dt,size)
-if __name__=='__main__':run12()
+if __name__=='__main__':train_feedback()

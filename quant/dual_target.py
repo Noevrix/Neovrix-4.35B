@@ -1,5 +1,5 @@
-"""第二代周度模型，仅使用存档数据进行离线比较。"""
-from .n8_quant import *
+"""双目标训练及存档数据离线比较。"""
+from .baseline import *
 import lightgbm as lgb
 import gc
 P=ROOT/'data'/'numerai8'/str(SNAPSHOT)
@@ -116,7 +116,7 @@ def live(p,folder,cols):
         assert np.allclose(check_csv(path,ref,'prediction'),table.prediction.values,atol=1.e-11,rtol=0.)
     return str(t.date.iloc[0]),len(t)
 @threadpool_limits.wrap(limits=2)
-def run9():
+def train_dual():
     torch.set_num_threads(3)
     torch.manual_seed(SEED)
     info=json.loads((P/'features.json').read_text('utf8'))
@@ -180,4 +180,4 @@ def run9():
     (OUT/'run.json').write_text(json.dumps(dict(snapshot=SNAPSHOT,date=dt,rows=size,validation_rows=int(va.sum()),periods=len(table),
         targets=[TARGET,T20],submitted=False,weights=[.3,.25,.25,.1,.1],files={f.name:sha(f) for f in OUT.iterdir() if f.suffix in ('.pt','.txt','.csv')}),indent=1),'utf8')
     print('校验通过',dt,size)
-if __name__=='__main__':run9()
+if __name__=='__main__':train_dual()

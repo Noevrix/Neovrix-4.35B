@@ -1,4 +1,4 @@
-"""读取 Classic v6 公开数据，在本机生成预测，不上传或质押。"""
+"""在本机生成并校验 Numerai 预测文件，支持基础预测和扩展组合。"""
 import argparse
 import datetime as dt
 import json
@@ -6,8 +6,8 @@ from pathlib import Path
 import tempfile
 import numpy as np
 import pandas as pd
-from quant import n12_quant as q
-from quant import n11_quant,n9_quant
+from quant import feedback as q
+from quant import weekly,dual_target
 from threadpoolctl import threadpool_limits
 
 def check(ok,why):
@@ -32,7 +32,7 @@ def verify(table,ref):
 @threadpool_limits.wrap(limits=2)
 def infer(p,stamp,expanded_dir=None):
     q.torch.set_num_threads(3)
-    for folder in (q.OUT,n11_quant.OUT,n9_quant.OUT):
+    for folder in (q.OUT,weekly.OUT,dual_target.OUT):
         for name,h in json.loads((folder/'run.json').read_text('utf8'))['files'].items():
             if name.endswith(('.pt','.txt')) or name=='逐期验证.csv':
                 check(Path(name).name==name and q.sha(folder/name)==h,'文件发生变化 '+name)

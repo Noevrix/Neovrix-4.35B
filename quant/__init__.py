@@ -1,1 +1,1 @@
-"""Neovrix Quant IV 研究实现。"""
+"""Neovrix 量化预测与历史验证。"""

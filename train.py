@@ -1,5 +1,5 @@
-"""从用户提供的同一轮 Classic v6 数据训练 Quant IV 的四个阶段。"""
-from quant import n8_quant as base
+"""按数据依赖顺序训练基础、双目标、周度和反馈模型。"""
+from quant import baseline as base
 
 def main():
     n=base.SNAPSHOT
@@ -9,10 +9,10 @@ def main():
             raise FileNotFoundError(data/name)
     if (base.ROOT/'交付'/'Neovrix Quant'/str(n)).exists():
         raise FileExistsError('已有训练结果，请另设 NEOVRIX_HOME 目录。')
-    from quant import n9_quant,n11_quant,n12_quant
+    from quant import dual_target,weekly,feedback
     base.run(n)
-    n9_quant.run9()
-    n11_quant.run11()
-    n12_quant.run12()
+    dual_target.train_dual()
+    weekly.train_weekly()
+    feedback.train_feedback()
 
 if __name__=='__main__':main()

@@ -1,11 +1,11 @@
-"""在训练期拟合扩展特征模型，组合选择仅使用早期验证周。"""
+"""使用早期验证周选择扩展模型的融合比例，保留后续周用于复核。"""
 import json
 import numpy as np
 import pandas as pd
 import torch
 from torch import nn
 from threadpoolctl import threadpool_limits
-from . import n12_quant as base
+from . import feedback as base
 
 def batches(kind,cols):
     path=base.P/(kind+'.parquet')
