@@ -34,4 +34,14 @@ def run(root):
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as temp:run(Path(temp))
-    print('模拟训练和预测通过。')
+    from reason import Finance,train_writer,fit
+    with tempfile.TemporaryDirectory() as temp:
+        folder=Path(temp)
+        data=[[f"第{i}家企业持有的哪项属于流动资产？",["存货","商誉","厂房","专利权"],[1,0,0,0],
+              "流动资产是指在正常营业周期内变现或耗用的资产。"] for i in range(128)]
+        train_writer([(q,a) for q,_,_,a in data],folder,epochs=1)
+        fit(data,len(data),folder)
+        model=Finance(data,folder)
+        assert '训练解析' in model.explain('什么是流动资产？')
+        assert model.predict([data[0][:2]]).shape==(1,4)
+    print('量化和金融问答模拟训练通过。')

@@ -54,4 +54,43 @@ class Checks(unittest.TestCase):
         self.assertEqual(n,26)
         self.assertEqual((date-pd.Timestamp(cut)).days,113)
 
+    def test_expanded(self):
+        import numpy as np
+        from quant.expanded import extra,blend
+        rng=np.random.default_rng(31)
+        x=rng.normal(size=(60,12))
+        a,b=rng.normal(size=(2,60,2))
+        z=extra(x,a,b)
+        perm=rng.permutation(len(z))
+        np.testing.assert_allclose(extra(x[perm],a[perm],b[perm]),z[perm])
+        np.testing.assert_allclose(blend(z,z,0),q.normal(z))
+
+    def test_evidence(self):
+        from evidence import Index,negative
+        import numpy as np
+        self.assertTrue(negative("下列说法不正确的是"))
+        options=["存货","商誉","无形资产","固定资产"]
+        rows=[[f"流动资产题目{i}",options,[1,0,0,0],"流动资产包括原材料和存货。"] for i in range(48)]
+        model=Index(rows)
+        pair=rows[0][:2]
+        self.assertNotIn(0,[i for i,w in model.nearest([pair])[0]])
+        v=model.features([pair])[0]
+        np.testing.assert_allclose(v[::-1],model.features([(pair[0],options[::-1])])[0],atol=1e-5)
+
+    def test_explanation(self):
+        from reason import ratio_explanation
+        self.assertIn('35.00%',ratio_explanation('营业收入100万元，营业成本65万元，毛利率多少？'))
+        self.assertIn('不一致',ratio_explanation('流动资产50万元，流动负债30元，流动比率？'))
+        self.assertIn('分母为零',ratio_explanation('负债总额8，资产总额0，求资产负债率'))
+        self.assertIsNone(ratio_explanation('营业收入100，营业成本60，同比增长5%，毛利率？'))
+
+    def test_writer(self):
+        from language import Writer
+        m=Writer('现金流动资产')
+        x,y=m.pair('现金','资产')
+        self.assertEqual(len(x),len(y))
+        self.assertEqual(y[:3],[0,0,0])
+        self.assertEqual(y[-1],2)
+        self.assertEqual(m.tokens("陌"),[1])
+
 if __name__=='__main__':unittest.main()

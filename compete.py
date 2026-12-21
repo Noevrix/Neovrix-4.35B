@@ -30,7 +30,7 @@ def verify(table,ref):
     check(np.isfinite(v).all() and v.between(0,1).all() and v.nunique()>len(v)*.95,'分值越界或重复过多')
 
 @threadpool_limits.wrap(limits=2)
-def infer(p,stamp):
+def infer(p,stamp,expanded_dir=None):
     q.torch.set_num_threads(3)
     for folder in (q.OUT,n11_quant.OUT,n9_quant.OUT):
         for name,h in json.loads((folder/'run.json').read_text('utf8'))['files'].items():
@@ -39,8 +39,16 @@ def infer(p,stamp):
     cols=json.loads((q.OUT/'fit.json').read_text('utf8'))['cols']
     info=json.loads((p/'features.json').read_text('utf8'))
     check(q.TARGET in info['targets'] and cols==[c for c in info['feature_sets']['medium'] if c!='feature_country'],'特征定义已变动')
+    read_cols=cols
+    if expanded_dir is not None:
+        from quant.expanded import predictor,blend,extra
+        cfg=json.loads((expanded_dir/'result.json').read_text('utf8'))
+        check(q.sha(expanded_dir/'expanded.pt')==cfg['sha'],'扩展模型校验失败')
+        read_cols,expert=predictor(expanded_dir)
+        check(read_cols==[c for c in info['feature_sets']['all'] if c not in info['feature_sets']['signals']],'扩展特征定义变化')
+        check(cfg['weight'] in (0,.1,.2,.35,.5) and cfg['weight']==cfg['weights'][int(np.argmax(cfg['dev']))],'权重与选择期不一致')
     ref=pd.read_csv(p/'live_example_preds.csv',usecols=['numerai_ticker'])
-    t=pd.read_parquet(p/'live.parquet',columns=['numerai_ticker','date',*cols]).set_index('numerai_ticker')
+    t=pd.read_parquet(p/'live.parquet',columns=['numerai_ticker','date',*read_cols]).set_index('numerai_ticker')
     check(t.index.is_unique and t.index.notna().all() and ref.numerai_ticker.is_unique and set(t.index)==set(ref.numerai_ticker),'股票代码缺失或重复')
     check(t.date.notna().all() and t.date.nunique()==1,'数据日期混杂或缺失')
     day=str(t.date.iloc[0])
@@ -50,6 +58,10 @@ def infer(p,stamp):
     check(past.iloc[:,0].is_monotonic_increasing and past.iloc[:,0].is_unique,'历史记录顺序错误')
     w,cut,_=q.weights(day,past.values.tolist())
     z=q.bydate(x,q.evaluator(cols)(x),w)[:,4]
+    if expanded_dir is not None:
+        full=q.features(t.loc[ref.numerai_ticker],read_cols)
+        a,b=expert(full)
+        z=blend(z,extra(full,a,b),cfg['weight'])
     check(np.isfinite(z).all(),'预测结果无效')
     return ref.assign(prediction=q.pct(z)),ref,cut
 
@@ -59,7 +71,7 @@ def get_round(api):
     check(n==meta['number'],'轮次已切换')
     return meta
 
-def run(replay=None,allow_late=False):
+def run(replay=None,allow_late=False,expanded_dir=None):
     if replay:
         n,stamp=replay
         status='OFFLINE_ONLY'
@@ -77,7 +89,7 @@ def run(replay=None,allow_late=False):
                     target=Path(temp)/key
                     api.download_dataset('v6.0/'+key,dest_path=str(target),round_num=n)
                     target.replace(p/key)
-    table,ref,cut=infer(p,stamp)
+    table,ref,cut=infer(p,stamp,expanded_dir)
     verify(table,ref)
     if not replay:
         fresh=get_round(api)
@@ -88,13 +100,14 @@ def run(replay=None,allow_late=False):
             raise SystemExit('常规窗口已结束。仅在官网仍接受该轮迟交时使用 --allow-late。')
     folder=q.ROOT/'ready'/str(n)/status
     folder.mkdir(parents=True,exist_ok=True)
-    file=folder/f'Neovrix_Quant_{n}_{status}.csv'
+    model='Expanded' if expanded_dir is not None else 'Quant'
+    file=folder/f'Neovrix_{model}_{n}_{status}.csv'
     with tempfile.TemporaryDirectory(dir=folder) as temp:
         path=Path(temp)/file.name
         table.to_csv(path,index=False,float_format='%.12f')
         verify(pd.read_csv(path),ref)
         path.replace(file)
-    receipt=dict(round=int(n),date=str(stamp),rows=len(table),last_label=cut,status=status,
+    receipt=dict(model=model,round=int(n),date=str(stamp),rows=len(table),last_label=cut,status=status,
         sha256=q.sha(file),submitted=False,checked=dt.datetime.now(dt.timezone.utc).isoformat(),
         cutoff=None if replay else fresh['closeStakingTime'].isoformat())
     file.with_suffix('.json').write_text(json.dumps(receipt,indent=2),'utf8')
@@ -109,5 +122,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--replay',nargs=2,type=int,metavar=('ROUND','YYYYMMDD'))
     parser.add_argument('--allow-late',action='store_true')
+    parser.add_argument('--expanded-dir',type=Path,help='扩展模型训练结果目录')
     args=parser.parse_args()
-    run(args.replay,args.allow_late)
+    run(args.replay,args.allow_late,args.expanded_dir)
