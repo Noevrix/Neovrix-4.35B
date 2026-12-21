@@ -1,3 +1,4 @@
+"""检查专家退出条件、数据时间边界与参赛预测格式。"""
 import datetime as dt
 import unittest
 import pandas as pd

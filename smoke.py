@@ -1,4 +1,4 @@
-"""使用合成数据训练并回放，无需网络或账号。"""
+"""用临时合成数据验证金融问答与量化预测，无需联网或账号。"""
 import os
 import subprocess
 import sys

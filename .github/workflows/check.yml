@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   test:
-    name: 处理器环境验证
+    name: 金融问答与量化预测 CPU 测试
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
