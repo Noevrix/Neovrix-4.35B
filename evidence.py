@@ -1,4 +1,4 @@
-"""金融选择题的证据学习。按题排除同题检索，分别建模支持、反例及解析。"""
+"""金融选择题证据排序，排除同题检索并结合神经网络与提升树评分。"""
 import re,json,math
 from collections import Counter
 import numpy as np

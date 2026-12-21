@@ -1,4 +1,4 @@
-"""独立金融问答。训练数据为 UTF-8 JSON 数组，按题提供题干、选项、答案掩码与解析。"""
+"""中文金融问答入口，支持选择题、概念解释与财务比率计算。"""
 import re,json,argparse
 from decimal import Decimal
 from pathlib import Path

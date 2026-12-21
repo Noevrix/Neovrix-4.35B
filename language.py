@@ -1,4 +1,4 @@
-"""用本地中文训练题建立字符词表，从随机参数学习金融解释的条件概率。"""
+"""从本地解析建立字符词表，随机初始化双层 GRU 并学习条件概率。"""
 import json,re
 from collections import Counter
 from pathlib import Path
