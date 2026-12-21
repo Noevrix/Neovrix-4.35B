@@ -2,7 +2,9 @@
 
 Neovrix 研究金融问答和股票横截面预测。你可以用自己的中文金融题库从零训练答题与解释模块，也可以用 Numerai Classic 的数据训练量化模型，检验扩展特征对预测的影响。
 
-![Neovrix 金融问答的三种处理方式与量化预测的两路融合](architecture.png)
+![Neovrix 有界修正递归专家路由、中文金融问答与股票横截面预测](architecture.png)
+
+**图 1　Neovrix 模块化金融系统。**（a）有界修正递归专家路由（Recurrent Expert Routing with Bounded Score Updates）是独立研究的控制机制。虚线表示用新证据更新记忆后重新选择动作。（b）中文金融问答按任务选择处理流程。（c）量化模型独立对同期股票排序，图中比例来自本次历史实验。三幅分图分别展示可单独验证的组件。
 
 [高清架构图](architecture.png) · [可编辑矢量图](architecture.svg) · [用毛利率和股票排名读懂这张图](ARTICLE.md)
 
