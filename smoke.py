@@ -33,6 +33,7 @@ def run(root):
     assert receipt['rows']==128 and not receipt['submitted'] and receipt['status']=='OFFLINE_ONLY'
 
 if __name__=='__main__':
+    os.environ['CUDA_VISIBLE_DEVICES']='-1'  # 演练固定使用处理器，不与本机训练争用显存。
     with tempfile.TemporaryDirectory() as temp:run(Path(temp))
     from reason import Finance,train_writer,fit
     with tempfile.TemporaryDirectory() as temp:
