@@ -1,4 +1,4 @@
-"""从本地解析建立字符词表，随机初始化双层 GRU 并学习条件概率。"""
+"""从本地解析建立字符词表，随机初始化多层 GRU 并学习条件概率。"""
 import json,re
 from collections import Counter
 from pathlib import Path
@@ -59,7 +59,7 @@ def tensors(rows,device):
     n=max(len(x) for x,y in rows)
     return tuple(torch.tensor([z+[0]*(n-len(z)) for z in group],device=device) for group in zip(*rows))
 
-def train_writer(pairs,folder,epochs=6,*,large=False):
+def train_writer(pairs,folder,epochs=6,*,large=False,wide=False):
     torch.manual_seed(3101)
     torch.set_num_threads(3)
     device='cuda' if torch.cuda.is_available() else 'cpu'
@@ -68,8 +68,9 @@ def train_writer(pairs,folder,epochs=6,*,large=False):
     counts=Counter(c for q,a in train for c in normalize(q+a))
     vocab=''.join(c for c,n in counts.most_common(4800) if n>=2)
     config=dict(embed=384,width=1024,layers=3) if large else {}
+    if wide:config=dict(embed=512,width=1536,layers=3)
     m=Writer(vocab,**config).to(device)
-    opt=torch.optim.AdamW(m.parameters(),lr=.0015 if large else .003)
+    opt=torch.optim.AdamW(m.parameters(),lr=.001 if wide else .0015 if large else .003)
     def prepare(data):
         data=sorted([m.pair(q,a) for q,a in data],key=lambda r:len(r[0]))
         return [tensors(data[i:i+64],device) for i in range(0,len(data),64)]
@@ -77,7 +78,7 @@ def train_writer(pairs,folder,epochs=6,*,large=False):
     curve=[]
     best=float('inf')
     for e in range(epochs):
-        if large and e==4:opt.param_groups[0]['lr']=.0005
+        if (large or wide) and e==4:opt.param_groups[0]['lr']=.00035 if wide else .0005
         m.train()
         for j in torch.randperm(len(tr)).tolist():
             x,y=tr[j]

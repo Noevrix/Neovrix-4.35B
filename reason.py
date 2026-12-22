@@ -29,14 +29,18 @@ def ratio_explanation(text):
         return f'资产负债率为 {x} ÷ {y} ≈ {x/y:.2%}。每 100 元资产对应约 {100*x/y:.2f} 元负债。'
 
 class Finance:
-    def __init__(self,rows,folder):
+    def __init__(self,rows,folder,*,rollback=False):
         torch.set_num_threads(3)
+        self.filings=folder/'sources.db'
         self.index=Index(rows)
         self.writer=load_writer(folder)
         self.engine=None
+        if rollback and not (folder/'verifier.pt').is_file():
+            raise FileNotFoundError('实验目录缺少撤回验证器')
         if (folder/'controller.pt').exists():
             from recurrent import Engine
             self.engine=Engine(folder)
+            if not rollback:self.engine.cfg.pop('verifier',None)
         else:
             self.ranker=lgb.Booster(model_str=(folder/'rank.txt').read_text('utf8'))
             self.ensemble=torch.load(folder/'joint.pt',map_location='cpu',weights_only=True)
@@ -102,15 +106,22 @@ class Finance:
         return '\n'.join(f'{s}。〔训练解析 {candidates[s][1]+1}〕' for s in selected)
 
     def reply(self,text):
+        if text.startswith('财报 '):
+            from filings import lookup
+            return lookup(self.filings,text)
         calc=ratio_explanation(text)
         if calc:return calc
         if text.startswith('草稿 '):return '未核实的生成草稿，可能有误。\n'+self.writer.draft(text[3:])
-        parts=re.split(r'(?:^|\s)[A-D][.、．]\s*',text.strip())
-        if len(parts)==5 and all(parts):
-            k=int(self.predict([(parts[0],parts[1:])])[0].argmax())
+        split=re.split(r'(?:^|\s)([A-D])[.、．]\s*',text.strip())
+        parts=split[::2]
+        labels=''.join(split[1::2])
+        if labels in ('AB','ABCD') and all(parts):
+            opts=parts[1:]*(4//len(labels))
+            k=int(self.predict([(parts[0],opts)])[0,:len(labels)].argmax())
             detail=''
             if self.engine is not None:
-                path=' → '.join(['','措辞复核','检索证据复核'][j] for j in self.trace[0].tolist() if j)
+                path=' → '.join(['','措辞复核','检索证据复核'][abs(j)]+('（已撤回）' if j<0 else '')
+                                for j in self.trace[0].tolist() if j)
                 detail='\n复核路径：'+(path or ('分差超过修正上界' if self.safe[0] else '预期收益不足'))
             definition=re.match(r'^(?:请问)?什么是([^？?。]{2,20})[？?]?$',parts[0])
             query=parts[0] if definition else parts[0]+' '+parts[k+1]
@@ -118,9 +129,9 @@ class Finance:
             return 'ABCD'[k]+'．'+parts[k+1]+detail+'\n相关资料（供核对）\n'+evidence
         return self.explain(text)
 
-def chat(rows,folder):
-    m=Finance(rows,folder)
-    print('金融问答。可输入概念问题，或按“题目 A. 选项 B. 选项 C. 选项 D. 选项”输入单选题。空行退出。')
+def chat(rows,folder,*,rollback=False):
+    m=Finance(rows,folder,rollback=rollback)
+    print('金融问答。可输入概念问题或带两个、四个选项的单选题，例如“题目 A. 选项 B. 选项”。空行退出。')
     while True:
         try:q=input('提问 > ').strip()
         except (EOFError,KeyboardInterrupt):break
@@ -133,19 +144,26 @@ if __name__=='__main__':
     p.add_argument('folder',type=Path)
     p.add_argument('--train-count',type=int)
     p.add_argument('--recurrent',action='store_true',help='训练递归复核器和三层字符生成器')
+    p.add_argument('--rollback',action='store_true',help='使用三折验证器和加宽的生成器')
     args=p.parse_args()
+    if args.rollback and args.train_count and not args.recurrent:
+        p.error('训练撤回机制时请同时指定 --recurrent')
     rows=json.loads(args.data.read_text('utf8'))
     if args.train_count:
         n=args.train_count
         if not 100<=n<=len(rows) or any(len(o)!=4 or len(y)!=4 or sum(y)!=1 for q,o,y,a in rows[:n]):
             raise ValueError('请先排列至少 100 道四选一训练题，每题使用四位答案掩码。')
         args.folder.mkdir(parents=True,exist_ok=False)
-        train_writer([(q,a) for q,o,y,a in rows if len(a)>=12],args.folder,large=args.recurrent)
+        train_writer([(q,a) for q,o,y,a in rows if len(a)>=12],args.folder,large=args.recurrent,wide=args.rollback)
         if args.recurrent:
             from recurrent import train
             index=Index([r for i,r in enumerate(rows) if i>=n or i%7])
             x=index.features([r[:2] for r in rows[:n]])
             train(x,np.array([r[2] for r in rows[:n]]),args.folder)
+            if args.rollback:
+                from verify_update import calibrate
+                del index,x
+                calibrate(rows,n,args.folder)
         else:
             fit(rows,n,args.folder)
-    else:chat(rows,args.folder)
+    else:chat(rows,args.folder,rollback=args.rollback)

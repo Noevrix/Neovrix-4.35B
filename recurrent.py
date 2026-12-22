@@ -58,7 +58,7 @@ def mean(xs):
     return torch.stack(xs).mean(0)
 
 @torch.inference_mode()
-def route(nets,x,tree,weight=.75,cost=.0,early=True,mode='learned'):
+def route(nets,x,tree,weight=.75,cost=.0,early=True,mode='learned',verifier=None):
     """树与主干的联合分数为固定原点，修正绝不逐步累加。"""
     hs,starts=map(list,zip(*(m.begin(x) for m in nets)))
     o=weight*mean(starts)+(1-weight)*tree
@@ -82,11 +82,23 @@ def route(nets,x,tree,weight=.75,cost=.0,early=True,mode='learned'):
             trace[ids,step]=k+1
             used[ids,k]=True
             residuals=[]
+            states=[]
             for m,h in zip(nets,hs):
                 state,r=m.review(x[ids],h[ids],k)
-                h[ids]=state
+                states.append(state)
                 residuals.append(r)
-            z[ids]=o[ids]+mean(residuals)
+            proposal=o[ids]+mean(residuals)
+            if verifier is None:
+                keep=torch.ones_like(ids,dtype=torch.bool)
+            else:
+                from verify_update import approve,describe
+                votes=torch.stack([(o[ids]+r).argmax(1) for r in residuals])
+                features=describe(z[ids],proposal,tree[ids],gains[ids],k,step,votes)
+                keep=approve(verifier,features)
+                trace[ids[~keep],step]=-(k+1)
+            # 被拒绝的动作已消耗调用预算，但不改写任何选项记忆或分数。
+            for h,state in zip(hs,states):h[ids[keep]]=state[keep]
+            z[ids[keep]]=proposal[keep]
     return z,trace,safe
 
 class Engine:
@@ -99,6 +111,8 @@ class Engine:
             self.nets.append(m.eval())
         self.mu,self.std=d['mu'],d['std']
         self.cfg=d['cfg']
+        if (folder/'verifier.pt').is_file():
+            self.cfg={**self.cfg,'verifier':torch.load(folder/'verifier.pt',map_location='cpu',weights_only=True)}
         self.tree=lgb.Booster(model_str=(folder/'rank.txt').read_text('utf8'))
 
     def prepare(self,raw):
@@ -108,7 +122,7 @@ class Engine:
     def run(self,inputs,**options):
         return route(self.nets,*inputs,**{**self.cfg,**options})
 
-def train(raw,labels,folder):
+def train(raw,labels,folder,*,fold_mask=None):
     if raw.shape!=(len(labels),4,435) or not np.all(labels.sum(1)==1):raise ValueError('训练格式有误')
     torch.set_num_threads(2)
     keep=np.arange(len(raw))%7!=0
@@ -124,7 +138,7 @@ def train(raw,labels,folder):
         std=a.std((0,1)).clamp_min(.001)
         a=((a-mu)/std).clamp(-4,4)
         nets=[]
-        for seed in (32,73,152,227):
+        for seed in ((32,73) if fold_mask is not None else (32,73,152,227)):
             torch.manual_seed(seed)
             net=Reasoner().to(device)
             opt=torch.optim.AdamW(net.parameters(),lr=.002,weight_decay=.03)
@@ -138,6 +152,8 @@ def train(raw,labels,folder):
             nets.append(net.cpu().eval())
             print('fit',len(a),seed,flush=True)
         return tree,mu.cpu(),std.cpu(),nets
+    if fold_mask is not None:
+        return fit(fold_mask)
     tree,mu,std,nets=fit(keep)
     x=((torch.from_numpy(raw[~keep])-mu)/std).clamp(-4,4)
     t=torch.tensor(tree.predict(raw[~keep].reshape(-1,435),raw_score=True,num_threads=2).reshape(-1,4),dtype=torch.float32)

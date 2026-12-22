@@ -7,6 +7,51 @@ from compete import verify,phase,q
 from router import State,inputs,paths,settled,route
 
 class Checks(unittest.TestCase):
+    def test_rejected_update_preserves_state(self):
+        from recurrent import Reasoner,route as review
+        torch.manual_seed(123)
+        net=Reasoner().eval()
+        x=torch.randn(48,4,435)
+        prior=torch.randn(48,4)
+        gate=dict(mu=torch.zeros(14),std=torch.ones(14),coef=torch.zeros(14),bias=-1.)
+        opts=dict(mode='both',early=False)
+        z,trace,_=review([net],x,prior,verifier=gate,**opts)
+        self.assertTrue((trace==torch.tensor([-1,-2])).all())
+        torch.testing.assert_close(z,review([net],x,prior,mode='base')[0])
+        gate['coef'][-1]=2.
+        z,trace,_=review([net],x,prior,verifier=gate,**opts)
+        self.assertTrue((trace==torch.tensor([-1,2])).all())
+        h,y=net.begin(x)
+        _,delta=net.review(x,h,1)
+        torch.testing.assert_close(z,.75*y+.25*prior+delta)
+        gate['bias']=1.
+        accepted=review([net],x,prior,verifier=gate,**opts)[0]
+        torch.testing.assert_close(accepted,review([net],x,prior,**opts)[0])
+
+    def test_allocation_lag(self):
+        from quant.allocation import allocation
+        days=pd.date_range("2019-01-01",periods=90,freq="7D")
+        series=[(str(d.date()),0.,.01) for d in days]
+        day=days[-1]+pd.Timedelta(days=112)
+        r=allocation(day,series)
+        self.assertEqual(r,allocation(day,series[:-1]))
+        self.assertEqual(r[1],series[-2][0])
+
+    def test_filings(self):
+        from filings import build,lookup
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as root:
+            f=Path(root)/'sections.parquet'
+            row=dict(ticker='XYZ',text='Our revenue changed in the following way. '*15,
+                document_url='https://www.sec.gov/Archives/example',company_name='Example',
+                filed_date='2024-01-01',accession_number='test',section='business')
+            pd.DataFrame([row,row,dict(row,ticker='ABC',document_url='https://example.com')]).to_parquet(f)
+            p=Path(root)/'sources.db'
+            self.assertEqual(build([f],p)['passages'],1)
+            self.assertIn('revenue',lookup(p,'财报 XYZ 营收'))
+            self.assertNotIn('Archives',lookup(p,'财报 ABC revenue'))
+
     def test_shared_memory(self):
         from recurrent import Reasoner,route as review,RADIUS
         torch.manual_seed(125)
