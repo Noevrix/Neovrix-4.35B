@@ -32,14 +32,19 @@ class Finance:
     def __init__(self,rows,folder):
         torch.set_num_threads(3)
         self.index=Index(rows)
-        self.ranker=lgb.Booster(model_str=(folder/'rank.txt').read_text('utf8'))
         self.writer=load_writer(folder)
-        self.ensemble=torch.load(folder/'joint.pt',map_location='cpu',weights_only=True)
-        self.nets=[]
-        for weights in self.ensemble['weights']:
-            net=joint_net(len(self.ensemble['mu']))
-            net.load_state_dict(weights)
-            self.nets.append(net.eval())
+        self.engine=None
+        if (folder/'controller.pt').exists():
+            from recurrent import Engine
+            self.engine=Engine(folder)
+        else:
+            self.ranker=lgb.Booster(model_str=(folder/'rank.txt').read_text('utf8'))
+            self.ensemble=torch.load(folder/'joint.pt',map_location='cpu',weights_only=True)
+            self.nets=[]
+            for weights in self.ensemble['weights']:
+                net=joint_net(len(self.ensemble['mu']))
+                net.load_state_dict(weights)
+                self.nets.append(net.eval())
         self.sentences=[]
         for i,(_,_,_,a) in enumerate(rows):
             for t in re.split('[。！？；\n]',a):
@@ -50,6 +55,9 @@ class Finance:
 
     def predict(self,pairs):
         x=self.index.features(pairs)
+        if self.engine is not None:
+            z,self.trace,self.safe=self.engine.run(self.engine.prepare(x))
+            return z.numpy()
         baseline=self.ranker.predict(x.reshape(-1,x.shape[-1]),raw_score=True,num_threads=3).reshape(-1,4)
 
         with torch.inference_mode():
@@ -100,7 +108,14 @@ class Finance:
         parts=re.split(r'(?:^|\s)[A-D][.、．]\s*',text.strip())
         if len(parts)==5 and all(parts):
             k=int(self.predict([(parts[0],parts[1:])])[0].argmax())
-            return 'ABCD'[k]+'．'+parts[k+1]+'\n'+self.explain(parts[0]+' '+parts[k+1])
+            detail=''
+            if self.engine is not None:
+                path=' → '.join(['','措辞复核','检索证据复核'][j] for j in self.trace[0].tolist() if j)
+                detail='\n复核路径：'+(path or ('分差超过修正上界' if self.safe[0] else '预期收益不足'))
+            definition=re.match(r'^(?:请问)?什么是([^？?。]{2,20})[？?]?$',parts[0])
+            query=parts[0] if definition else parts[0]+' '+parts[k+1]
+            evidence=self.explain(query)
+            return 'ABCD'[k]+'．'+parts[k+1]+detail+'\n相关资料（供核对）\n'+evidence
         return self.explain(text)
 
 def chat(rows,folder):
@@ -117,6 +132,7 @@ if __name__=='__main__':
     p.add_argument('data',type=Path)
     p.add_argument('folder',type=Path)
     p.add_argument('--train-count',type=int)
+    p.add_argument('--recurrent',action='store_true',help='训练递归复核器和三层字符生成器')
     args=p.parse_args()
     rows=json.loads(args.data.read_text('utf8'))
     if args.train_count:
@@ -124,6 +140,12 @@ if __name__=='__main__':
         if not 100<=n<=len(rows) or any(len(o)!=4 or len(y)!=4 or sum(y)!=1 for q,o,y,a in rows[:n]):
             raise ValueError('请先排列至少 100 道四选一训练题，每题使用四位答案掩码。')
         args.folder.mkdir(parents=True,exist_ok=False)
-        train_writer([(q,a) for q,o,y,a in rows if len(a)>=12],args.folder)
-        fit(rows,n,args.folder)
+        train_writer([(q,a) for q,o,y,a in rows if len(a)>=12],args.folder,large=args.recurrent)
+        if args.recurrent:
+            from recurrent import train
+            index=Index([r for i,r in enumerate(rows) if i>=n or i%7])
+            x=index.features([r[:2] for r in rows[:n]])
+            train(x,np.array([r[2] for r in rows[:n]]),args.folder)
+        else:
+            fit(rows,n,args.folder)
     else:chat(rows,args.folder)

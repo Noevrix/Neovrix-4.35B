@@ -7,6 +7,34 @@ from compete import verify,phase,q
 from router import State,inputs,paths,settled,route
 
 class Checks(unittest.TestCase):
+    def test_shared_memory(self):
+        from recurrent import Reasoner,route as review,RADIUS
+        torch.manual_seed(125)
+        model=Reasoner().eval()
+        x=torch.randn(128,4,435)
+        prior=torch.randn(128,4)*2
+        init=review([model],x,prior,weight=.25,mode='base')[0]
+        z,path,safe=review([model],x,prior,weight=.25,cost=-100)
+        full,steps,_=review([model],x,prior,weight=.25,cost=-100,early=False)
+        self.assertTrue(safe.any() and (~safe).any())
+        self.assertTrue(torch.equal(z.argmax(1),full.argmax(1)))
+        self.assertTrue(torch.all((full-init).abs()<=RADIUS+1e-6))
+        self.assertEqual(int(path[safe].sum()),0)
+        self.assertTrue(torch.all(steps.sort(1).values==torch.tensor([1,2])))
+        perm=[2,0,3,1]
+        swapped=review([model],x[:,perm],prior[:,perm],weight=.25,cost=-100)[0]
+        torch.testing.assert_close(swapped,z[:,perm])
+        self.assertFalse(review([model],x,prior,cost=100)[1].any())
+
+    def test_recurrent_training(self):
+        from recurrent import Reasoner
+        model=Reasoner()
+        loss=model.objective(torch.randn(24,4,435),torch.arange(24)%4)
+        loss.backward()
+        for param in model.parameters():
+            self.assertIsNotNone(param.grad)
+            self.assertTrue(torch.isfinite(param.grad).all())
+
     def test_limit(self):
         o=torch.tensor([[1.2,0.,-1.,-2.],[1.21,0.,0.,0.],[0.,0.,0.,0.]])
         self.assertEqual(settled(o).tolist(),[False,True,False])

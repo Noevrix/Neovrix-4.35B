@@ -10,13 +10,13 @@ def normalize(s):
     return re.sub(r'\s+','',s).replace('【','').replace('】','')
 
 class Writer(nn.Module):
-    def __init__(self,vocab):
+    def __init__(self,vocab,embed=160,width=256,layers=2):
         super().__init__()
         self.vocab=vocab
         self.index={c:i+4 for i,c in enumerate(vocab)}
-        self.embed=nn.Embedding(len(vocab)+4,160,padding_idx=0)
-        self.rnn=nn.GRU(160,256,2,batch_first=True,dropout=.16)
-        self.out=nn.Linear(256,len(vocab)+4)
+        self.embed=nn.Embedding(len(vocab)+4,embed,padding_idx=0)
+        self.rnn=nn.GRU(embed,width,layers,batch_first=True,dropout=.16)
+        self.out=nn.Linear(width,len(vocab)+4)
 
     def tokens(self,s):
         return [self.index.get(c,1) for c in normalize(s)]
@@ -59,7 +59,7 @@ def tensors(rows,device):
     n=max(len(x) for x,y in rows)
     return tuple(torch.tensor([z+[0]*(n-len(z)) for z in group],device=device) for group in zip(*rows))
 
-def train_writer(pairs,folder,epochs=6):
+def train_writer(pairs,folder,epochs=6,*,large=False):
     torch.manual_seed(3101)
     torch.set_num_threads(3)
     device='cuda' if torch.cuda.is_available() else 'cpu'
@@ -67,8 +67,9 @@ def train_writer(pairs,folder,epochs=6):
     valid=pairs[::20]
     counts=Counter(c for q,a in train for c in normalize(q+a))
     vocab=''.join(c for c,n in counts.most_common(4800) if n>=2)
-    m=Writer(vocab).to(device)
-    opt=torch.optim.AdamW(m.parameters(),lr=.003)
+    config=dict(embed=384,width=1024,layers=3) if large else {}
+    m=Writer(vocab,**config).to(device)
+    opt=torch.optim.AdamW(m.parameters(),lr=.0015 if large else .003)
     def prepare(data):
         data=sorted([m.pair(q,a) for q,a in data],key=lambda r:len(r[0]))
         return [tensors(data[i:i+64],device) for i in range(0,len(data),64)]
@@ -76,6 +77,7 @@ def train_writer(pairs,folder,epochs=6):
     curve=[]
     best=float('inf')
     for e in range(epochs):
+        if large and e==4:opt.param_groups[0]['lr']=.0005
         m.train()
         for j in torch.randperm(len(tr)).tolist():
             x,y=tr[j]
@@ -92,7 +94,7 @@ def train_writer(pairs,folder,epochs=6):
             curve.append(val)
             if val<best:
                 best=val
-                torch.save(dict(vocab=vocab,weights=m.state_dict()),folder/'writer.pt')
+                torch.save(dict(vocab=vocab,weights=m.state_dict(),config=config),folder/'writer.pt')
     stats=dict(train=len(train),valid=len(valid),vocab=len(vocab),device=device,
         params=sum(p.numel() for p in m.parameters()),loss=curve)
     (folder/'writer.json').write_text(json.dumps(stats,indent=2),'utf8')
@@ -100,6 +102,6 @@ def train_writer(pairs,folder,epochs=6):
 
 def load_writer(folder):
     data=torch.load(Path(folder)/'writer.pt',map_location='cpu',weights_only=True)
-    m=Writer(data['vocab'])
+    m=Writer(data['vocab'],**data.get('config',{}))
     m.load_state_dict(data['weights'])
     return m.eval()
