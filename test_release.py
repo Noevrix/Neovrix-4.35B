@@ -7,6 +7,45 @@ from compete import verify,phase,q
 from router import State,inputs,paths,settled,route
 
 class Checks(unittest.TestCase):
+    def test_passage_features(self):
+        from passage import features
+        question='What was revenue in 2009?'
+        hit=features(question,'Revenue in 2009 was $4 million.')
+        miss=features(question,'Revenue in 2010 was $5 million.')
+        self.assertGreater(hit[0],miss[0])
+        self.assertEqual(hit[6:8],[1,0])
+        self.assertEqual(miss[6:8],[0,1])
+
+    def test_structured_entry(self):
+        from reason import Finance
+        m=Finance.__new__(Finance)
+        m.structured=True
+        self.assertIn('20.00%',m.reply('上年营收5亿元，本年营收6亿元，收入同比增长率？'))
+        self.assertTrue(m.reply('营业收入100万元，营业成本65万元，毛利率？ A. 30% B. 35%').startswith('B'))
+
+    def test_verified_financial_memory(self):
+        from facts import solve,Memory
+        q='某公司上年度营业收入10亿元，本年度营业收入120000万元，本年度营业成本9亿元。请计算收入同比增长率和本年度毛利率，并解释两者之间的区别。'
+        memory=Memory(q)
+        values,lines=memory.resolve(['同比','毛利率'])
+        self.assertEqual([float(a.value) for a in values],[.20,.25])
+        self.assertIs(values[1].deps[0],memory.computed['毛利'])
+        self.assertTrue(all(q[f.span[0]:f.span[1]]==f.quote for f in memory.source))
+        self.assertIn('25.00%',solve(q))
+        self.assertIn('20.00%',solve('2023年甲公司收入100万元，2024年甲公司收入120万元。收入同比？'))
+        self.assertIn('30.00%',solve('甲公司收入10万元，成本7万元，乙公司收入8万元，成本1万元。甲公司毛利率？'))
+
+    def test_conflicting_financial_memory(self):
+        from facts import solve
+        for q in ['甲公司收入10万元，乙公司成本5万元，毛利率？','收入10元，收入12元，成本6元，毛利率？',
+                  '2020年收入8万元，2023年收入15万元，收入同比增长率？',
+                  '上年收入0元，本年收入12元，收入同比增长率？','流动资产8元，流动负债0元，流动比率？']:
+            self.assertIn('无法核验',solve(q))
+        self.assertIsNone(solve('什么是流动比率？'))
+        self.assertIsNone(solve('收入5万元，成本3万元，毛利率？',['40%','40.0%']))
+        self.assertTrue(solve('投资限额十万元，拟投资十万元。是否超限？',['是','否']).startswith('B'))
+        self.assertTrue(solve('净利润12万元，收入1亿元，净利率？',['12%','0.12%']).startswith('B'))
+
     def test_rejected_update_preserves_state(self):
         from recurrent import Reasoner,route as review
         torch.manual_seed(123)

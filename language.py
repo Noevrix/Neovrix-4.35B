@@ -59,7 +59,7 @@ def tensors(rows,device):
     n=max(len(x) for x,y in rows)
     return tuple(torch.tensor([z+[0]*(n-len(z)) for z in group],device=device) for group in zip(*rows))
 
-def train_writer(pairs,folder,epochs=6,*,large=False,wide=False):
+def train_writer(pairs,folder,epochs=6,*,large=False,wide=False,report_pairs=None):
     torch.manual_seed(3101)
     torch.set_num_threads(3)
     device='cuda' if torch.cuda.is_available() else 'cpu'
@@ -69,6 +69,11 @@ def train_writer(pairs,folder,epochs=6,*,large=False,wide=False):
     vocab=''.join(c for c,n in counts.most_common(4800) if n>=2)
     config=dict(embed=384,width=1024,layers=3) if large else {}
     if wide:config=dict(embed=512,width=1536,layers=3)
+    if report_pairs is not None:
+        # 保留原有词表与验证集，补充材料仅进入训练侧。
+        train.extend(report_pairs)
+        config=dict(embed=512,width=1920,layers=3)
+        wide=True
     m=Writer(vocab,**config).to(device)
     opt=torch.optim.AdamW(m.parameters(),lr=.001 if wide else .0015 if large else .003)
     def prepare(data):

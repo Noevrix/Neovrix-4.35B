@@ -29,8 +29,10 @@ def ratio_explanation(text):
         return f'资产负债率为 {x} ÷ {y} ≈ {x/y:.2%}。每 100 元资产对应约 {100*x/y:.2f} 元负债。'
 
 class Finance:
-    def __init__(self,rows,folder,*,rollback=False):
+    def __init__(self,rows,folder,*,rollback=False,structured=False):
         torch.set_num_threads(3)
+        self.folder=folder
+        self.structured=structured
         self.filings=folder/'sources.db'
         self.index=Index(rows)
         self.writer=load_writer(folder)
@@ -106,15 +108,26 @@ class Finance:
         return '\n'.join(f'{s}。〔训练解析 {candidates[s][1]+1}〕' for s in selected)
 
     def reply(self,text):
+        if self.structured and text.startswith('财报问答 '):
+            from passage import answer
+            return answer(self.folder,self.filings,text)
         if text.startswith('财报 '):
             from filings import lookup
             return lookup(self.filings,text)
-        calc=ratio_explanation(text)
-        if calc:return calc
         if text.startswith('草稿 '):return '未核实的生成草稿，可能有误。\n'+self.writer.draft(text[3:])
         split=re.split(r'(?:^|\s)([A-D])[.、．]\s*',text.strip())
         parts=split[::2]
         labels=''.join(split[1::2])
+        if self.structured:
+            from facts import solve
+            if labels in ('AB','ABCD') and all(parts):
+                result=solve(parts[0],parts[1:])
+            else:
+                result=solve(text) if not labels else None
+            if result:return result
+        if not (self.structured and labels):
+            calc=ratio_explanation(text)
+            if calc:return calc
         if labels in ('AB','ABCD') and all(parts):
             opts=parts[1:]*(4//len(labels))
             k=int(self.predict([(parts[0],opts)])[0,:len(labels)].argmax())
@@ -129,8 +142,8 @@ class Finance:
             return 'ABCD'[k]+'．'+parts[k+1]+detail+'\n相关资料（供核对）\n'+evidence
         return self.explain(text)
 
-def chat(rows,folder,*,rollback=False):
-    m=Finance(rows,folder,rollback=rollback)
+def chat(rows,folder,*,rollback=False,structured=False):
+    m=Finance(rows,folder,rollback=rollback,structured=structured)
     print('金融问答。可输入概念问题或带两个、四个选项的单选题，例如“题目 A. 选项 B. 选项”。空行退出。')
     while True:
         try:q=input('提问 > ').strip()
@@ -145,6 +158,8 @@ if __name__=='__main__':
     p.add_argument('--train-count',type=int)
     p.add_argument('--recurrent',action='store_true',help='训练递归复核器和三层字符生成器')
     p.add_argument('--rollback',action='store_true',help='使用三折验证器和加宽的生成器')
+    p.add_argument('--structured',action='store_true',help='开启单题事实记忆和财报证据问答')
+    p.add_argument('--reports',type=Path,help='补充年报续写样本，UTF-8 JSON 二元数组列表')
     args=p.parse_args()
     if args.rollback and args.train_count and not args.recurrent:
         p.error('训练撤回机制时请同时指定 --recurrent')
@@ -154,7 +169,8 @@ if __name__=='__main__':
         if not 100<=n<=len(rows) or any(len(o)!=4 or len(y)!=4 or sum(y)!=1 for q,o,y,a in rows[:n]):
             raise ValueError('请先排列至少 100 道四选一训练题，每题使用四位答案掩码。')
         args.folder.mkdir(parents=True,exist_ok=False)
-        train_writer([(q,a) for q,o,y,a in rows if len(a)>=12],args.folder,large=args.recurrent,wide=args.rollback)
+        reports=json.loads(args.reports.read_text('utf8')) if args.reports else None
+        train_writer([(q,a) for q,o,y,a in rows if len(a)>=12],args.folder,large=args.recurrent,wide=args.rollback,report_pairs=reports)
         if args.recurrent:
             from recurrent import train
             index=Index([r for i,r in enumerate(rows) if i>=n or i%7])
@@ -166,4 +182,4 @@ if __name__=='__main__':
                 calibrate(rows,n,args.folder)
         else:
             fit(rows,n,args.folder)
-    else:chat(rows,args.folder,rollback=args.rollback)
+    else:chat(rows,args.folder,rollback=args.rollback,structured=args.structured)
