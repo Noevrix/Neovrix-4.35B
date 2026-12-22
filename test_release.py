@@ -7,6 +7,65 @@ from compete import verify,phase,q
 from router import State,inputs,paths,settled,route
 
 class Checks(unittest.TestCase):
+    def test_program_executor(self):
+        from execute import extract,run,validate,D,display,final_value
+        q,v=extract('期限2年，折现率10%，未来现金流121万元，初始投资90万元，项目净现值？')
+        steps=[('ADD','1','折现率'),('POWER','R1','期限'),('DIV','未来现金流','R2'),('SUB','R3','初始投资')]
+        c,trace,refs=run(steps,v)
+        self.assertTrue(validate(q,v,c,refs))
+        self.assertEqual(c.value,D('100000'))
+        self.assertEqual(display(c),'100000元')
+        target,_=extract('期限2年，折现率10%，未来现金流121万元，初始投资90万元，项目净现值为多少万元？')
+        self.assertEqual(final_value(c,target),'10万元（100000元）')
+        self.assertEqual(len(trace),4)
+        with self.assertRaises(ValueError):run([('DIV','未来现金流','R4')],v)
+        with self.assertRaises(ValueError):run([('ADD','未来现金流','期限')],v)
+        with self.assertRaises(ValueError):run(steps+[steps[-1]],v)
+        self.assertIsNone(extract('本金1万元，期限3年，年利率5%，按月复利终值？'))
+
+    def test_semantic_checks(self):
+        from execute import extract,run,validate
+        q,v=extract('营业收入60元，营业成本18元，毛利率？')
+        c,_,u=run([('SUB','营业收入','营业成本')],v)
+        self.assertFalse(validate(q,v,c,u))
+        self.assertIsNone(extract('营业收入60元，营业成本18元，每百元营业收入的毛利是多少？'))
+
+    def test_program_search(self):
+        from execute import Calculator,extract
+        class BadFirst:
+            def predict(self,rows):return [([('RATIO','每股收益','每股股价')],.99)]
+            def alternatives(self,row,feasible):
+                p=[('RATIO','每股股价','每股收益')]
+                return [p] if feasible(p) else []
+        c=Calculator.__new__(Calculator)
+        c.decoder=BadFirst()
+        q='每股收益3元，每股股价45元，市盈率？'
+        self.assertIn('重新选择',c.solve(q))
+        self.assertTrue(c.solve(q,['3倍','15倍']).startswith('B'))
+        self.assertIsNone(c.solve(q,['15倍','15.00倍']))
+
+    def test_annual_mask(self):
+        from annual import topic,PATTERN,TOPICS
+        s='本年度按合同约定确认营业收入。'
+        self.assertEqual(TOPICS[topic(s)],'营收')
+        self.assertNotIn('营业收入',PATTERN.sub(' ',s))
+        self.assertEqual(topic('营业收入和净利润'),-1)
+
+    def test_report_scope(self):
+        import sqlite3,tempfile
+        from contextlib import closing
+        from pathlib import Path
+        from annual import lookup,tokenize,TOPICS
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'annual.db'
+            with closing(sqlite3.connect(path)) as db:
+                db.execute('CREATE VIRTUAL TABLE docs USING fts5(code,yr,words,title UNINDEXED,line UNINDEXED,sentence UNINDEXED,url UNINDEXED,probs UNINDEXED)')
+                for k,s in enumerate(['子公司实现营业收入3亿元','本集团实现营业收入 12.4亿元，同比增长10%。']):
+                    db.execute('INSERT INTO docs VALUES (?,?,?,?,?,?,?,?)',('000002','2023',tokenize(s),'年报',k+1,s,'来源',bytes(4*len(TOPICS))))
+                db.commit()
+            self.assertIn('本集团',lookup(path,'年报 000002 2023 营业收入'))
+            self.assertIn('未检出',lookup(path,'年报 000002 2022 营业收入'))
+
     def test_passage_features(self):
         from passage import features
         question='What was revenue in 2009?'

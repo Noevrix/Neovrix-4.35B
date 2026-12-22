@@ -173,6 +173,8 @@ def solve(text,options=()):
     if len(text)>3500:return
     ops=[k for k,pat in INTENTS if re.search(pat,text)]
     if not ops or not re.search(MONEY,text):return
+    if re.search(r'每(?:[零一二两三四五六七八九十百千万]+|[0-9]+)元',text):
+        return None if options else '无法核验。请明确要计算总金额还是每百元的比例。'
     if re.search(r'美元|欧元|港元|日元|季度|半年|月度|[0-9一二三四五六七八九十]月|预计|预测|假设|若|分别为|含税|不含税|折扣|同比下降|同比上升|环比|非流动|总成本|费用率|调整后|减去|不含|以外',text):
         return None if options else '存在币种、期间或口径限制，请按同一口径列明实际金额。'
     try:

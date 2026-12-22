@@ -29,10 +29,14 @@ def ratio_explanation(text):
         return f'资产负债率为 {x} ÷ {y} ≈ {x/y:.2%}。每 100 元资产对应约 {100*x/y:.2f} 元负债。'
 
 class Finance:
-    def __init__(self,rows,folder,*,rollback=False,structured=False):
+    def __init__(self,rows,folder,*,rollback=False,structured=False,programs=None):
         torch.set_num_threads(3)
         self.folder=folder
         self.structured=structured
+        self.programs=programs
+        if programs is not None:
+            from execute import Calculator
+            self.calculator=Calculator(programs)
         self.filings=folder/'sources.db'
         self.index=Index(rows)
         self.writer=load_writer(folder)
@@ -108,6 +112,14 @@ class Finance:
         return '\n'.join(f'{s}。〔训练解析 {candidates[s][1]+1}〕' for s in selected)
 
     def reply(self,text):
+        programs=getattr(self,'programs',None)
+        if programs is not None and text.startswith('年报 '):
+            from annual import lookup
+            return lookup(programs/'annual.db',text)
+        if programs is not None and text.startswith('表格问答 '):
+            from table_rows import lookup
+            if not (programs/'table.txt').is_file():return '尚未训练表格证据排序器。'
+            return lookup(programs,text)
         if self.structured and text.startswith('财报问答 '):
             from passage import answer
             return answer(self.folder,self.filings,text)
@@ -118,6 +130,9 @@ class Finance:
         split=re.split(r'(?:^|\s)([A-D])[.、．]\s*',text.strip())
         parts=split[::2]
         labels=''.join(split[1::2])
+        if programs is not None and labels in ('','AB','ABCD') and all(parts):
+            calculation=self.calculator.solve(parts[0],parts[1:])
+            if calculation:return calculation
         if self.structured:
             from facts import solve
             if labels in ('AB','ABCD') and all(parts):
@@ -125,6 +140,9 @@ class Finance:
             else:
                 result=solve(text) if not labels else None
             if result:return result
+        if programs is not None and not labels and re.search(r'[0-9一二三四五六七八九十]+(?:万|亿)?元',text) and re.search(
+                '单利|复利|现值|贴现|终值|市盈率|市净率|速动比率|净营运|营运资本|自由现金流|保本|盈亏平衡|NPV',text,re.I):
+            return '未能核验计算，请明确金额、期限和利率口径，或将多个问题分开输入。'
         if not (self.structured and labels):
             calc=ratio_explanation(text)
             if calc:return calc
@@ -142,8 +160,8 @@ class Finance:
             return 'ABCD'[k]+'．'+parts[k+1]+detail+'\n相关资料（供核对）\n'+evidence
         return self.explain(text)
 
-def chat(rows,folder,*,rollback=False,structured=False):
-    m=Finance(rows,folder,rollback=rollback,structured=structured)
+def chat(rows,folder,*,rollback=False,structured=False,programs=None):
+    m=Finance(rows,folder,rollback=rollback,structured=structured,programs=programs)
     print('金融问答。可输入概念问题或带两个、四个选项的单选题，例如“题目 A. 选项 B. 选项”。空行退出。')
     while True:
         try:q=input('提问 > ').strip()
@@ -159,6 +177,7 @@ if __name__=='__main__':
     p.add_argument('--recurrent',action='store_true',help='训练递归复核器和三层字符生成器')
     p.add_argument('--rollback',action='store_true',help='使用三折验证器和加宽的生成器')
     p.add_argument('--structured',action='store_true',help='开启单题事实记忆和财报证据问答')
+    p.add_argument('--programs',type=Path,help='控制器及选配年报和表格模型目录')
     p.add_argument('--reports',type=Path,help='补充年报续写样本，UTF-8 JSON 二元数组列表')
     args=p.parse_args()
     if args.rollback and args.train_count and not args.recurrent:
@@ -182,4 +201,4 @@ if __name__=='__main__':
                 calibrate(rows,n,args.folder)
         else:
             fit(rows,n,args.folder)
-    else:chat(rows,args.folder,rollback=args.rollback,structured=args.structured)
+    else:chat(rows,args.folder,rollback=args.rollback,structured=args.structured,programs=args.programs)
